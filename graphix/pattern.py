@@ -1624,7 +1624,7 @@ class Pattern(InplaceParameterizable, Simulable[Measurement]):
     def copy(self) -> Pattern:
         """Return a copy of the pattern."""
         result = self.__new__(self.__class__)
-        result.__seq = [copy.copy(cmd) for cmd in self.__seq]
+        result.__seq = [_copy_command(cmd) for cmd in self.__seq]
         result.__input_nodes = self.__input_nodes.copy()
         result.__output_nodes = self.__output_nodes.copy()
         result.__n_node = self.__n_node
@@ -2070,6 +2070,20 @@ def shift_outcomes(outcomes: Mapping[int, Outcome], signal_dict: Mapping[int, Ab
         node: toggle_outcome(outcome) if sum(outcomes[i] for i in signal_dict.get(node, [])) % 2 == 1 else outcome
         for node, outcome in outcomes.items()
     }
+
+
+def _copy_command(cmd: CommandType) -> CommandType:
+    """Return a shallow copy of ``cmd`` whose domain sets are copied too.
+
+    Some transformations (e.g. ``shift_signals(method="mc")``) update the
+    domains of commands in place, so a copied pattern must not share these
+    sets with the original.
+    """
+    result = copy.copy(cmd)
+    for name, value in list(vars(result).items()):
+        if isinstance(value, set):
+            setattr(result, name, set(value))
+    return result
 
 
 def _reverse_mapping(m: Mapping[K, V]) -> dict[V, list[K]]:

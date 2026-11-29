@@ -223,6 +223,27 @@ class TestPattern:
         state_mbqc = pattern.simulate(rng=rng)
         assert state_mbqc.isclose(state)
 
+    def test_shift_signals_mc_on_copy_keeps_original(self) -> None:
+        # Regression test for #653: the copy must not share domain sets with the original.
+        circuit = Circuit(1)
+        for _ in range(3):
+            circuit.h(0)
+        pattern = circuit.transpile().pattern
+        pattern_ref = list(copy.deepcopy(pattern))
+        duplicate = pattern.copy()
+        duplicate.shift_signals(method="mc")
+        assert list(duplicate) != pattern_ref
+        assert list(pattern) == pattern_ref
+        psi = rand_state_vector(1, rng=np.random.default_rng(0))
+        expected = circuit.simulate(input_state=Statevector(data=psi)).state
+        measured = sorted(pattern.measurement_commands())
+        values: tuple[Outcome, ...] = (0, 1)
+        for outcomes in itertools.product(values, repeat=len(measured)):
+            selector = FixedBranchSelector(dict(zip(measured, outcomes, strict=True)))
+            for p in (pattern, duplicate):
+                state = p.simulate(input_state=Statevector(data=psi), branch_selector=selector)
+                assert state.isclose(expected)
+
     @pytest.mark.parametrize("jumps", range(1, 11))
     @pytest.mark.parametrize("backend", ["statevector", "densitymatrix"])
     @pytest.mark.filterwarnings("ignore:Simulating using densitymatrix backend with no noise.")
