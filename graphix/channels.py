@@ -11,6 +11,7 @@ import numpy.typing as npt
 
 from graphix import linalg_validations as lv
 from graphix.ops import Ops
+from graphix.utils import check_probability
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -207,15 +208,19 @@ def pauli_channel(px: float, py: float, pz: float) -> KrausChannel:
         (1-p_X-p_Y-p_Z) \rho + p_X X \rho X + p_Y Y \rho Y + p_Z Z \rho Z)
 
     """
-    if px + py + pz > 1:
+    check_probability(px)
+    check_probability(py)
+    check_probability(pz)
+    p_sum = px + py + pz
+    if p_sum > 1:
         raise ValueError("The sum of probabilities must not exceed 1.")
-    p_i = 1 - px - py - pz
+    p_i = 1 - p_sum
     return KrausChannel(
         [
-            KrausData(np.sqrt(1 - p_i), Ops.I),
-            KrausData(np.sqrt(px / 3.0), Ops.X),
-            KrausData(np.sqrt(py / 3.0), Ops.Y),
-            KrausData(np.sqrt(pz / 3.0), Ops.Z),
+            KrausData(np.sqrt(p_i), Ops.I),
+            KrausData(np.sqrt(px), Ops.X),
+            KrausData(np.sqrt(py), Ops.Y),
+            KrausData(np.sqrt(pz), Ops.Z),
         ]
     )
 
