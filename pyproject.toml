@@ -51,7 +51,7 @@ dev = [
     "pre-commit",
     "pyright",
     "ruff==0.17.6",
-    "types-networkx==3.6.1.20261122",
+    "types-networkx==3.6.1.20261126",
     "types-psutil",
     "types-setuptools",
     "scipy-stubs",
