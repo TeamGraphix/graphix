@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - #645: Fix negative sign in circuit extraction strings
 
+- #653: `Pattern.copy` now copies the domains of the commands, so that transformations that update domains in place, such as `shift_signals(method="mc")`, no longer change the original pattern when applied to its copy.
+
 ### Changed
 
 - #587:
