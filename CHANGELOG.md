@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - #640, #644: `transpile_swaps` no longer breaks conditional instructions whose domain refers to a qubit measured after a `SWAP`, since domains now refer to classical bits, which do not depend on qubit indices. The OpenQASM 3 exporter now terminates measurement statements with a semicolon.
 
+- #638: `Circuit.transpile_condinstr` now supports nested conditional instructions: the innermost instructions are applied if the parity of each enclosing domain is `1`, even if the domains overlap. The parity of a domain is now accumulated into a single qubit of the domain instead of along a chain of CNOT gates, so that only this qubit is modified, and nested domains containing it are rewritten accordingly. This logic is implemented in the new auxiliary function `graphix.transpiler.transpile_condinstr`.
+
 - #645: Fix negative sign in circuit extraction strings
 
 ### Changed
