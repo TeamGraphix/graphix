@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - #645: Fix negative sign in circuit extraction strings
 
+- Fixed Kraus coefficients and probability validation in `pauli_channel`.
+
 ### Changed
 
 - #587:
