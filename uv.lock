@@ -1255,7 +1255,7 @@ requires-dist = [
     { name = "sphinx-gallery", marker = "extra == 'doc'" },
     { name = "sphinxcontrib-bibtex", marker = "extra == 'doc'" },
     { name = "sympy" },
-    { name = "types-networkx", marker = "extra == 'dev'", specifier = "==3.6.1.20261126" },
+    { name = "types-networkx", marker = "extra == 'dev'", specifier = "==3.6.1.20261204" },
     { name = "types-psutil", marker = "extra == 'dev'" },
     { name = "types-setuptools", marker = "extra == 'dev'" },
     { name = "typing-extensions" },
@@ -3901,29 +3901,29 @@ wheels = [
 
 [[package]]
 name = "types-networkx"
-version = "3.6.1.20261126"
+version = "3.6.1.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b3/0a/ca44c8ec1d7be0563cad686ba758db9228aff6cf7ec9aaf6b53c9127e2d1/types_networkx-3.6.1.20261126.tar.gz", hash = "sha256:922d6673a50bba741cb484f727999b02450cbd97be5f11d38b518fd620a98bc7", size = 78042, upload-time = "2026-11-26T10:07:54.526Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/af/a0/1923e229591dfaa2ee486a30c19d27c82f5680ecc0539c1682838310c9f7/types_networkx-3.6.1.20261204.tar.gz", hash = "sha256:11080e935777a3f53501662eb77e98b4fd62f03cad5a582edd68d87cb0a074ea", size = 78066, upload-time = "2026-12-04T02:37:43.009Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7a/b8/587ea92250df5dfa1cd05f08b6f0943fd585c19ac60e498cc4b335031646/types_networkx-3.6.1.20261126-py3-none-any.whl", hash = "sha256:9ae31365169682bed2dd2c66debb15d94279c70fee030d773a15c94eb28ed165", size = 168155, upload-time = "2026-11-26T10:07:53.29Z" },
+    { url = "https://files.pythonhosted.org/packages/81/15/ec610095ee4d4ce82b293ee0a60691c5662c71b62e0a6f5851ef191b9a6e/types_networkx-3.6.1.20261204-py3-none-any.whl", hash = "sha256:1f6bced01e89b98be90a46d298949ff3e74d1d0363ced03ec2ddeab975cae516", size = 168166, upload-time = "2026-12-04T02:37:41.909Z" },
 ]
 
 [[package]]
 name = "types-psutil"
-version = "7.2.2.20261122"
+version = "7.2.2.20261206"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/af/c3/f2b13b3a78628887c407bee49eed3e8bfb5e23e2e8407c31146269226215/types_psutil-7.2.2.20261122.tar.gz", hash = "sha256:30879c88d871c99f4a632cb17826ce8ec55de2c4884ed84e4f8f293b91c6439e", size = 27671, upload-time = "2026-11-22T09:00:03.397Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/8f/0c4152199af64069de1d2ff8d45f7b5833190216535a20136ce31265e72d/types_psutil-7.2.2.20261206.tar.gz", hash = "sha256:a65f97235ac33751c85cee0c5679f6aa4e70fb874b2913f6ded27e44a8b0c6b7", size = 27694, upload-time = "2026-12-06T09:35:58.279Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/78/da/cc4e00f377450ebc69075f10eea90dce14a534e789426367347e1a1a64b2/types_psutil-7.2.2.20261122-py3-none-any.whl", hash = "sha256:ee60d47cddb6ecace68aeb5326bce47fef706a00f728df7ec27dae31d4ed8472", size = 33505, upload-time = "2026-11-22T09:00:02.507Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/cd/e16fe171243bc3b1a6dbbeb9feb1ad841ce56a8ed07cf6fb28d0a0e57ca2/types_psutil-7.2.2.20261206-py3-none-any.whl", hash = "sha256:fbcc8aae1e196d4c46d6f71d65af7a43b457be92fe51fb5360d72794c648c4e5", size = 33478, upload-time = "2026-12-06T09:35:57.358Z" },
 ]
 
 [[package]]
 name = "types-setuptools"
-version = "84.2.0.20261122"
+version = "84.2.0.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ae/54/f543f2aba50a2220c642f5e0d900c7ce5231e31a2dca18f855c4bf6278ca/types_setuptools-84.2.0.20261122.tar.gz", hash = "sha256:5c513edc18ac4e5feb11204c379e15c26b849127f569e8d5284e380986cbdcc8", size = 46725, upload-time = "2026-11-22T08:58:32.509Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/eb/77223a15e6c15e1843725a52faf752c8db6bb494958491bb8486b1f87f3d/types_setuptools-84.2.0.20261204.tar.gz", hash = "sha256:3965c19fe0184d73df7f3b1852e284491233b9b091ee036f0c26b80544c51762", size = 46834, upload-time = "2026-12-04T02:37:51.775Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/92/774f6ce90fd16d98dc07d57270f82a8f64243f01bf81288360c44a90a178/types_setuptools-84.2.0.20261122-py3-none-any.whl", hash = "sha256:b8cec8f40ad925233859f59922d6cf3df069f31530394a429604cb9521b69ea7", size = 70396, upload-time = "2026-11-22T08:58:31.58Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/ec/84f73a6e582914716deb5cd90da55e1b6bfaac4ec42b28dc29515086c2b5/types_setuptools-84.2.0.20261204-py3-none-any.whl", hash = "sha256:eb1862c900a64b45d72ce6c82456e300550e56a92498f52c8e841eff6dc01d70", size = 70406, upload-time = "2026-12-04T02:37:50.714Z" },
 ]
 
 [[package]]
