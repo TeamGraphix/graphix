@@ -7,7 +7,6 @@ accepts desired gate operations and transpile into MBQC measurement patterns.
 from __future__ import annotations
 
 import enum
-import itertools
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Generic, SupportsFloat, TypeVar, assert_never, overload
@@ -43,7 +42,12 @@ if TYPE_CHECKING:
 
     from graphix.command import Node
     from graphix.fundamentals import ParameterizedAngle
-    from graphix.instruction import InstructionType, InstructionTypeWithControl, InstructionTypeWithoutM
+    from graphix.instruction import (
+        InstructionType,
+        InstructionTypeWithControl,
+        InstructionTypeWithoutCONDINSTR,
+        InstructionTypeWithoutM,
+    )
     from graphix.parameter import ExpressionOrSupportsFloat, Parameter
     from graphix.pattern import Pattern
     from graphix.sim import Data
@@ -1180,15 +1184,22 @@ class Circuit(InplaceParameterizable):
 
         Notes
         -----
+        A conditional instruction is applied if the parity (XOR) of the classical bits in its domain is ``1``.
+        Conditional instructions can be nested: the innermost instructions are applied if the parity of
+        *each* enclosing domain is ``1`` (logical AND), even if the domains overlap.
+
         For each bit that appears in the domain of a conditional instruction,
         the measurement of the corresponding qubit is transpiled to a :math:`Z`-axis measurement. If the original
         measurement is in the :math:`X` or :math:`Y` basis, the corresponding basis rotation
         is inserted before the controlled instruction:
-        .. :math:`X`-axis measurements are preceded by a Hadamard gate.
 
-        .. :math:`Y`-axis measurements are preceded by an :math:`R_X(\pi/2)` gate.
+        - :math:`X`-axis measurements are preceded by a Hadamard gate.
+        - :math:`Y`-axis measurements are preceded by an :math:`R_X(\pi/2)` gate.
 
-        The domain qubits are chained using CNOT gates to implement the conditional instruction. The CNOT chain is then reversed to restore the state of the domain qubits.
+        The parity of the domain qubits is accumulated into one of them using CNOT gates, and this qubit controls
+        the conditioned instructions. The CNOT gates are then reversed to restore the state of the domain qubits.
+        See the auxiliary function :func:`graphix.transpiler.transpile_condinstr` for the details of this
+        transpilation, in particular for nested conditional instructions.
 
         Non-conditional instructions are preserved unchanged.
 
@@ -1208,23 +1219,7 @@ class Circuit(InplaceParameterizable):
                 case InstructionKind.M:
                     measurements.append(instr)
                 case InstructionKind.CONDINSTR:
-                    if instr.domain:
-                        # Every qubit is measured at most once, since measurements discard qubits.
-                        domain_list = [measurements[cbit].target for cbit in instr.domain]
-                        for cbit in instr.domain:
-                            meas_instr = measurements[cbit]
-                            if meas_instr.axis == Axis.X:
-                                circuit.h(meas_instr.target)
-                            elif meas_instr.axis == Axis.Y:
-                                circuit.rx(meas_instr.target, ANGLE_PI / 2)
-                            measurements[cbit] = Instruction.M(meas_instr.target, Axis.Z)  # Record updated measurement
-                        cnot_instr = [
-                            Instruction.CNOT(control=control, target=target)
-                            for control, target in itertools.pairwise(domain_list)
-                        ]
-                        circuit.extend(cnot_instr)
-                        circuit.extend(insert_control(domain_list[-1], instr.instructions))
-                        circuit.extend(cnot_instr[::-1])
+                    circuit.extend(transpile_condinstr(instr, measurements))
                 case _:
                     circuit.add(instr)
 
@@ -2238,3 +2233,117 @@ def simulate_instructions(
                     )
             case _:
                 assert_never(instr.kind)
+
+
+def transpile_condinstr(
+    instr: Instruction.CONDINSTR,
+    measurements: list[Instruction.M],
+    holders: tuple[tuple[int, AbstractSet[int], bool], ...] = (),
+) -> Iterator[InstructionTypeWithoutCONDINSTR]:
+    r"""Yield the deferred-measurement transpilation of a (possibly nested) conditional instruction.
+
+    The parity of the domain is accumulated into one qubit of the domain (the *holder*) with CNOT gates,
+    which is used as the control of the conditioned instructions. The CNOT gates are then reversed.
+    Nested conditional instructions are transpiled recursively, and are also controlled by the holders of
+    the enclosing domains, so that they are applied only if *all* the enclosing conditions hold.
+
+    Parameters
+    ----------
+    instr : Instruction.CONDINSTR
+        The conditional instruction to transpile. Its instructions are already controlled by the ``holders``.
+    measurements : list[Instruction.M]
+        Measurements of the circuit, indexed by classical bit. The measurements of the bits in the domain
+        are replaced in place by :math:`Z`-axis measurements, since the corresponding basis rotation
+        is yielded.
+    holders : tuple[tuple[int, AbstractSet[int], bool], ...], optional
+        Holders of the enclosing domains, outermost first. Each holder is given with the other qubits of its
+        domain, whose parity has been added to it, and whether it has been negated with an :math:`X` gate.
+
+    Yields
+    ------
+    InstructionTypeWithoutCONDINSTR
+        Basis rotations, CNOT gates and controlled instructions, without conditional instructions.
+
+    Notes
+    -----
+    The innermost instructions are applied if the parity (XOR) of *each* enclosing domain is ``1``, i.e. the
+    logical AND of the parities. This is implemented as follows.
+
+    - **AND by stacking controls.** The parity of a domain is accumulated into a *holder* qubit of the domain
+      with CNOT gates from the other domain qubits, and undone afterwards. The conditioned instructions are
+      controlled by the holder (:func:`insert_control`), which also controls nested conditional instructions
+      before they are transpiled recursively. The innermost gates are thus controlled by all the holders.
+    - **Only holders are modified**, so nested domains can read all the other qubits.
+    - **Rewriting overlapping domains.** Write :math:`\mathrm{xor}(S)` for the XOR of the raw bits of the
+      qubits in the set :math:`S`. The holder ``holder`` of an enclosing domain, whose other qubits are
+      ``rest``, does not contain its raw bit :math:`b_\mathrm{holder}` anymore, but
+      :math:`\mathrm{xor}(\{\mathrm{holder}\} \cup \mathrm{rest}) \oplus \mathrm{negated}`, where ``negated``
+      is :math:`1` if the holder was negated with an :math:`X` gate. Nested instructions are controlled by
+      the holder, so they are applied only where this content is :math:`1`, hence
+
+      .. math::
+         b_\mathrm{holder} = \mathrm{xor}(\mathrm{rest}) \oplus (1 \oplus \mathrm{negated}). \tag{1}
+
+      A nested ``domain`` containing ``holder`` cannot read :math:`b_\mathrm{holder}`, but by (1)
+
+      .. math::
+         \mathrm{xor}(\mathrm{domain})
+         = \mathrm{xor}(\mathrm{domain} \setminus \{\mathrm{holder}\}) \oplus b_\mathrm{holder}
+         = \mathrm{xor}((\mathrm{domain} \setminus \{\mathrm{holder}\}) \mathbin{\Delta} \mathrm{rest})
+         \oplus (1 \oplus \mathrm{negated}). \tag{2}
+
+      The last step uses :math:`\mathrm{xor}(A) \oplus \mathrm{xor}(B) = \mathrm{xor}(A \mathbin{\Delta} B)`:
+      a qubit in both sets is counted twice and cancels, since :math:`x \oplus x = 0`. So ``domain`` is replaced
+      by :math:`(\mathrm{domain} \setminus \{\mathrm{holder}\}) \mathbin{\Delta} \mathrm{rest}`, and the constant
+      :math:`1 \oplus \mathrm{negated}` is accumulated in ``negate``. When ``negate`` is set, the new holder is
+      surrounded by :math:`X` gates, so that it contains :math:`\mathrm{xor}(\mathrm{domain}) \oplus \mathrm{negate}`.
+      If the rewritten ``domain`` is empty, the instructions are never applied (``negate`` unset) or always
+      applied given the enclosing conditions (``negate`` set).
+
+    For example, let the domains be :math:`D_\mathrm{top} = \{a\}`, :math:`D_\mathrm{mid} = \{a, c\}` and
+    :math:`D_\mathrm{down} = \{c\}`, where :math:`a, c` denote the qubits of the corresponding bits.
+    The top holder is :math:`a`. Inside it, :math:`a \oplus c = \lnot c`, so the middle domain is rewritten
+    as :math:`\{c\}` with negation: the holder is :math:`c`, surrounded by :math:`X` gates. Inside it,
+    the content of :math:`c` is :math:`\lnot c`, so :math:`c = 0` and the down domain is rewritten as the
+    empty set with ``negate`` unset: nothing is emitted. Indeed :math:`a \land \lnot c \land c` is never true.
+    """
+    domain: set[int] = set()
+    for cbit in instr.domain:
+        meas_instr = measurements[cbit]
+        if meas_instr.axis == Axis.X:
+            yield Instruction.H(meas_instr.target)
+        elif meas_instr.axis == Axis.Y:
+            yield Instruction.RX(meas_instr.target, ANGLE_PI / 2)
+        measurements[cbit] = Instruction.M(meas_instr.target, Axis.Z)  # Record updated measurement
+        domain.add(meas_instr.target)
+
+    negate = False
+    for holder, rest, negated in holders:
+        if holder in domain:
+            # Equation (2) in the Notes: the holder is replaced by `rest`, and the constant is moved to `negate`.
+            domain ^= rest  # `holder` is not in `rest`, so `holder` is still in `domain`...
+            domain.remove(holder)  # ... and this gives (domain \ {holder}) Δ rest.
+            negate ^= not negated  # 1 ⊕ negated
+
+    flip: list[Instruction.X] = []
+    cnot_instr: list[Instruction.CNOT] = []
+    instrs: Iterable[InstructionTypeWithoutM] = instr.instructions
+    if domain:
+        holder = domain.pop()
+        cnot_instr = [Instruction.CNOT(control=control, target=holder) for control in domain]
+        flip = [Instruction.X(holder)] if negate else []
+        instrs = insert_control(holder, instrs)
+        holders = (*holders, (holder, domain, negate))
+    elif not negate:
+        return  # The parity of the empty domain is 0: the instructions are never applied.
+
+    yield from cnot_instr
+    yield from flip
+    for controlled_instr in instrs:
+        match controlled_instr.kind:
+            case InstructionKind.CONDINSTR:
+                yield from transpile_condinstr(controlled_instr, measurements, holders)
+            case _:
+                yield controlled_instr
+    yield from flip
+    yield from reversed(cnot_instr)
