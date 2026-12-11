@@ -41,7 +41,7 @@ ParameterizedAngle: TypeAlias = Expression | Angle
 ANGLE_PI: Angle = 1
 """The constant ``ANGLE_PI = 1`` is defined for convenience to make expressions involving angles more readable."""
 
-_N = TypeVar("_N", np.integer, np.floating)
+_N = TypeVar("_N", bound=np.integer | np.floating | np.complexfloating)
 
 
 @overload
