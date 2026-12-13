@@ -30,6 +30,7 @@ from graphix.transpiler import (
     decompose_y,
     insert_control,
     instruction_to_jcz,
+    instructions_to_jcz,
     transpile_swaps,
 )
 from tests.test_branch_selector import CheckedBranchSelector
@@ -1003,6 +1004,20 @@ def test_instructions_to_jcz(fx_rng: Generator, test_case: InstructionTestCase) 
     circuit = Circuit(3, instr=[instruction])
     decomposed_circuit = Circuit(3, instr=instruction_to_jcz(instruction))
     assert check_circuit_equivalence(circuit, decomposed_circuit, rng=fx_rng)
+
+
+def test_instructions_after_identity_are_kept(fx_rng: Generator) -> None:
+    # Regression test for #652: in 0.4.1, an `I` gate ended the J-CZ
+    # decomposition, so every instruction after it was dropped.
+    instrs: list[Instruction.I | Instruction.H] = [Instruction.I(0), Instruction.H(0)]
+    circuit = Circuit(1, instr=instrs)
+    decomposed_circuit = Circuit(1, instr=instructions_to_jcz(instrs))
+    assert check_circuit_equivalence(circuit, decomposed_circuit, rng=fx_rng)
+    pattern = circuit.transpile().pattern
+    input_state = rand_state_vector(1, rng=fx_rng)
+    state = circuit.simulate(input_state=input_state).state
+    state_mbqc = pattern.simulate(input_state=input_state, rng=fx_rng)
+    assert state_mbqc.isclose(state)
 
 
 def test_cr() -> None:
