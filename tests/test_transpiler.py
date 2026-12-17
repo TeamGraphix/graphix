@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from copy import deepcopy
 from typing import TYPE_CHECKING
 
@@ -36,7 +37,7 @@ from tests.test_branch_selector import CheckedBranchSelector
 from tests.test_instruction import INSTRUCTION_TEST_CASES, VisitAngle
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
     from typing import Literal
 
     import numpy.typing as npt
@@ -1314,3 +1315,139 @@ def test_condinstr_after_swap_reads_right_outcome(fx_rng: Generator, transpile_s
     pattern = circuit.transpile(transpile_swaps=transpile_swaps).pattern
     state_mbqc = pattern.simulate(input_state=input_state, rng=fx_rng, optimized=False)
     assert state_mbqc.isclose(result.state)
+
+
+def _check_transpile_condinstr(rng: Generator, circuit: Circuit, bits: Sequence[Outcome]) -> None:
+    """Check that `circuit` and `circuit.transpile_condinstr()` give the same state, for the given outcomes."""
+    measured = [instr.target for instr in circuit.instruction if instr.kind == InstructionKind.M]
+    circuit_transpiled = circuit.transpile_condinstr()
+    assert not any(instr.kind == InstructionKind.CONDINSTR for instr in circuit_transpiled.instruction)
+    # A random input state is needed: with the default |+> input, X gates would have no effect.
+    input_state = rand_state_vector(circuit.width, rng=rng)
+    branch_selector = FixedBranchSelector(results=dict(zip(measured, bits, strict=True)))
+    state = circuit.simulate(rng=rng, input_state=input_state, branch_selector=branch_selector).state
+    state_transpiled = circuit_transpiled.simulate(
+        rng=rng, input_state=input_state, branch_selector=branch_selector
+    ).state
+    assert state.isclose(state_transpiled)
+
+
+def _check_transpile_condinstr_to_pattern(rng: Generator, circuit: Circuit, bits: Sequence[Outcome]) -> None:
+    """Check that `circuit` and its transpilation to a pattern give the same state, for the given outcomes."""
+    measured = [instr.target for instr in circuit.instruction if instr.kind == InstructionKind.M]
+    transpile_result = circuit.transpile()
+    input_state = rand_state_vector(circuit.width, rng=rng)
+    state = circuit.simulate(
+        rng=rng,
+        input_state=input_state,
+        branch_selector=FixedBranchSelector(results=dict(zip(measured, bits, strict=True))),
+    ).state
+    # The pattern is deterministic: the outcomes of the other measurements are irrelevant.
+    branch_selector = FixedBranchSelector(
+        results=dict(zip(transpile_result.classical_outputs, bits, strict=True)), default=ConstBranchSelector(0)
+    )
+    state_mbqc = transpile_result.pattern.simulate(
+        # optimized=False, otherwise the FixedBranchSelector no longer applies
+        rng=rng,
+        input_state=input_state,
+        branch_selector=branch_selector,
+        optimized=False,
+    )
+    assert state_mbqc.isclose(state)
+
+
+def _nested_condinstr_circuit(domains: Sequence[set[int]], axes: Sequence[Axis] | None = None) -> Circuit:
+    """Return a circuit with nested conditional instructions of the given domains, outermost first.
+
+    The bits are the outcomes of the measurements of the qubits ``1, 2, ...``. The innermost instruction
+    is a rotation of qubit ``0``.
+    """
+    n_bits = 1 + max(max(domain, default=0) for domain in domains)
+    axes = axes or [Axis.Z] * n_bits
+    meas = [Instruction.M(i + 1, axis) for i, axis in enumerate(axes)]
+    nested_instr: Instruction.CONDINSTR | Instruction.RX = Instruction.RX(0, 0.7)
+    for domain in reversed(domains):
+        nested_instr = Instruction.CONDINSTR(domain, (nested_instr,))
+    return Circuit(n_bits + 1, [*meas, nested_instr])
+
+
+NESTED_DOMAINS: tuple[list[set[int]], ...] = (
+    [{0}, {1}],
+    # The inner domain contains the qubit controlling the outer one (bit 1).
+    [{1}, {0, 1, 2}],
+    # The inner domain contains the holder of a two-qubit enclosing domain.
+    [{1, 2}, {0, 1}],
+    # The two inner conditions involve a negated holder.
+    [{0}, {0, 1}, {1}],
+    # Empty domains: the instructions are never applied.
+    [{0}, set(), {1}],
+)
+
+BITS: list[Outcome] = [0, 1]
+
+
+@pytest.mark.parametrize("domains", NESTED_DOMAINS)
+def test_transpile_nested_condinstr(fx_rng: Generator, domains: list[set[int]]) -> None:
+    circuit = _nested_condinstr_circuit(domains)
+    for bits in itertools.product(BITS, repeat=circuit.width - 1):
+        _check_transpile_condinstr(fx_rng, circuit, bits)
+
+
+@pytest.mark.parametrize("domains", NESTED_DOMAINS)
+def test_transpile_nested_condinstr_to_pattern(fx_rng: Generator, domains: list[set[int]]) -> None:
+    circuit = _nested_condinstr_circuit(domains)
+    for bits in itertools.product(BITS, repeat=circuit.width - 1):
+        _check_transpile_condinstr_to_pattern(fx_rng, circuit, bits)
+
+
+def _rand_nested_condinstr(rng: Generator, n_active: int, n_bits: int, depth: int) -> Instruction.CONDINSTR:
+    """Return random nested conditional instructions (``depth`` levels) acting on qubits ``0..n_active-1``."""
+
+    def rand_gate() -> InstructionTypeWithoutM:
+        qubit = int(rng.integers(n_active))
+        match int(rng.integers(5)):
+            case 0:
+                return Instruction.H(qubit)
+            case 1:
+                return Instruction.X(qubit)
+            case 2:
+                return Instruction.RX(qubit, rng.random() * 2 * ANGLE_PI)
+            case 3:
+                return Instruction.RZ(qubit, rng.random() * 2 * ANGLE_PI)
+            case _:
+                return Instruction.CNOT(qubit, (qubit + 1 + int(rng.integers(n_active - 1))) % n_active)
+
+    domain = {int(bit) for bit in rng.permutation(n_bits)[: rng.integers(1, n_bits + 1)]}
+    body: list[InstructionTypeWithoutM] = [rand_gate()]
+    if depth > 1:
+        body.append(_rand_nested_condinstr(rng, n_active, n_bits, depth - 1))
+    body.append(rand_gate())
+    return Instruction.CONDINSTR(domain, tuple(body))
+
+
+def _rand_condinstr_circuit(rng: Generator, n_active: int, n_bits: int, depth: int) -> Circuit:
+    """Return a random circuit with nested conditional instructions depending on ``n_bits`` random measurements."""
+    axes = [Axis.X, Axis.Y, Axis.Z]
+    # Entangle each qubit to be measured with an active qubit.
+    entangle = [Instruction.CNOT(int(rng.integers(n_active)), n_active + i) for i in range(n_bits)]
+    meas = [Instruction.M(n_active + i, axes[int(rng.integers(3))]) for i in range(n_bits)]
+    nested_instr = _rand_nested_condinstr(rng, n_active, n_bits, depth)
+    return Circuit(n_active + n_bits, [*entangle, *meas, nested_instr])
+
+
+@pytest.mark.parametrize("depth", range(1, 5))
+@pytest.mark.parametrize("jumps", range(1, 3))
+def test_transpile_rand_nested_condinstr(fx_bg: PCG64, jumps: int, depth: int) -> None:
+    rng = Generator(fx_bg.jumped(jumps))
+    circuit = _rand_condinstr_circuit(rng, n_active=3, n_bits=4, depth=depth)
+    for bits in itertools.product(BITS, repeat=4):
+        _check_transpile_condinstr(rng, circuit, bits)
+
+
+@pytest.mark.parametrize("depth", range(1, 4))
+@pytest.mark.parametrize("jumps", range(1, 3))
+def test_transpile_rand_nested_condinstr_to_pattern(fx_bg: PCG64, jumps: int, depth: int) -> None:
+    rng = Generator(fx_bg.jumped(jumps))
+    circuit = _rand_condinstr_circuit(rng, n_active=2, n_bits=3, depth=depth)
+    for bits in itertools.product(BITS, repeat=3):
+        _check_transpile_condinstr_to_pattern(rng, circuit, bits)

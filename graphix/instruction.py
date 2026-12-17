@@ -1300,4 +1300,40 @@ if TYPE_CHECKING:
         | Instruction.CP
         | Instruction.CSWAP
     )
+    InstructionTypeWithoutCONDINSTR = (
+        Instruction.I
+        | Instruction.X
+        | Instruction.Y
+        | Instruction.Z
+        | Instruction.H
+        | Instruction.S
+        | Instruction.SDG
+        | Instruction.T
+        | Instruction.TDG
+        | Instruction.SX
+        | Instruction.SXDG
+        | Instruction.J
+        | Instruction.P
+        | Instruction.RX
+        | Instruction.RY
+        | Instruction.RZ
+        | Instruction.U
+        | Instruction.CJ
+        | Instruction.CP
+        | Instruction.CRX
+        | Instruction.CRY
+        | Instruction.CRZ
+        | Instruction.CU
+        | Instruction.CNOT
+        | Instruction.CY
+        | Instruction.CZ
+        | Instruction.CH
+        | Instruction.CCX
+        | Instruction.RZZ
+        | Instruction.SWAP
+        | Instruction.CSWAP
+        | Instruction.GPHASE
+        | Instruction.M
+    )
+
     InstructionType = InstructionTypeWithoutM | M
