@@ -7,7 +7,19 @@ import enum
 from abc import ABC, ABCMeta, abstractmethod
 from enum import Enum, EnumMeta
 from math import pi
-from typing import TYPE_CHECKING, Literal, SupportsComplex, SupportsFloat, SupportsIndex, assert_never, overload
+from typing import (
+    TYPE_CHECKING,
+    Literal,
+    SupportsComplex,
+    SupportsFloat,
+    SupportsIndex,
+    TypeVar,
+    assert_never,
+    overload,
+)
+
+import numpy as np
+from numpy import typing as npt
 
 # override introduced in Python 3.12
 from typing_extensions import override
@@ -28,6 +40,8 @@ ParameterizedAngle: TypeAlias = Expression | Angle
 
 ANGLE_PI: Angle = 1
 """The constant ``ANGLE_PI = 1`` is defined for convenience to make expressions involving angles more readable."""
+
+_N = TypeVar("_N", bound=np.integer | np.floating | np.complexfloating)
 
 
 @overload
@@ -107,7 +121,10 @@ class Sign(EnumReprMixin, Enum):
     @overload
     def __mul__(self, other: complex) -> complex: ...
 
-    def __mul__(self, other: Sign | complex) -> Sign | int | float | complex:
+    @overload
+    def __mul__(self, other: npt.NDArray[_N]) -> npt.NDArray[_N]: ...
+
+    def __mul__(self, other: Sign | complex | npt.NDArray[_N]) -> Sign | int | float | complex | npt.NDArray[_N]:
         """Multiply the sign with another sign or a number."""
         if isinstance(other, Sign):
             return Sign.plus_if(self == other)
@@ -117,6 +134,8 @@ class Sign(EnumReprMixin, Enum):
             return float(self) * other
         if isinstance(other, complex):
             return complex(self) * other
+        if isinstance(other, np.ndarray):
+            return int(self) * other
         return NotImplemented
 
     @overload
