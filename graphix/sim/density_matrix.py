@@ -278,11 +278,11 @@ class DensityMatrix(DenseState, InplaceParameterizable):
         if op.shape != (2, 2):
             raise ValueError("op must be 2x2 matrix.")
 
-        st1 = _copy.copy(self)
-        st1.normalize()
+        # Normalize a new array: ``self.rho`` must not be modified here.
+        rho = self.rho / np.trace(self.rho)
 
         nqubit = self.nqubit
-        rho_tensor: Matrix = st1.rho.reshape((2,) * nqubit * 2)
+        rho_tensor: Matrix = rho.reshape((2,) * nqubit * 2)
         rho_tensor = tensordot(op, rho_tensor, axes=((1,), (qubit,)))
         rho_tensor = np.moveaxis(rho_tensor, 0, qubit)
 
