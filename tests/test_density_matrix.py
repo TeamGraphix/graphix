@@ -254,6 +254,14 @@ class TestDensityMatrix:
         with pytest.raises(ValueError):
             dm.expectation_single(op, nqb + 3)
 
+    def test_expectation_single_does_not_modify_state(self) -> None:
+        dm = DensityMatrix(nqubit=1, data=BasicStates.PLUS)
+        # Project on |0>: the density matrix now has trace 1/2.
+        dm.evolve_single(np.array([[1, 0], [0, 0]], dtype=np.complex128), 0)
+        rho = dm.rho.copy()
+        assert np.isclose(dm.expectation_single(Ops.Z, 0), 1)
+        assert np.allclose(dm.rho, rho)
+
     def test_expectation_single_success(self, fx_rng: Generator) -> None:
         """Compare with pure states."""
         nqb = int(fx_rng.integers(1, 4))
