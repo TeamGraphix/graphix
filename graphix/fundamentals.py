@@ -7,7 +7,19 @@ import enum
 from abc import ABC, ABCMeta, abstractmethod
 from enum import Enum, EnumMeta
 from math import pi
-from typing import TYPE_CHECKING, Literal, SupportsComplex, SupportsFloat, SupportsIndex, assert_never, overload
+from typing import (
+    TYPE_CHECKING,
+    Literal,
+    SupportsComplex,
+    SupportsFloat,
+    SupportsIndex,
+    TypeVar,
+    assert_never,
+    overload,
+)
+
+import numpy as np
+from numpy import typing as npt
 
 # override introduced in Python 3.12
 from typing_extensions import override
@@ -28,6 +40,8 @@ ParameterizedAngle: TypeAlias = Expression | Angle
 
 ANGLE_PI: Angle = 1
 """The constant ``ANGLE_PI = 1`` is defined for convenience to make expressions involving angles more readable."""
+
+_N = TypeVar("_N", bound=np.number)
 
 
 @overload
@@ -71,6 +85,8 @@ class Sign(EnumReprMixin, Enum):
     PLUS = 1
     MINUS = -1
 
+    __array_ufunc__ = None  # make numpy array binary ops defer to Sign.__rmul__
+
     def __str__(self) -> str:
         """Return `+` or `-`."""
         if self == Sign.PLUS:
@@ -107,11 +123,14 @@ class Sign(EnumReprMixin, Enum):
     @overload
     def __mul__(self, other: complex) -> complex: ...
 
-    def __mul__(self, other: Sign | complex) -> Sign | int | float | complex:
-        """Multiply the sign with another sign or a number."""
+    @overload
+    def __mul__(self, other: npt.NDArray[_N]) -> npt.NDArray[_N]: ...
+
+    def __mul__(self, other: Sign | complex | npt.NDArray[_N]) -> Sign | int | float | complex | npt.NDArray[_N]:
+        """Multiply the sign with another sign, number or numerical array."""
         if isinstance(other, Sign):
             return Sign.plus_if(self == other)
-        if isinstance(other, int):
+        if isinstance(other, (int, np.ndarray)):
             return int(self) * other
         if isinstance(other, float):
             return float(self) * other
@@ -128,9 +147,12 @@ class Sign(EnumReprMixin, Enum):
     @overload
     def __rmul__(self, other: complex) -> complex: ...
 
-    def __rmul__(self, other: complex) -> int | float | complex:
-        """Multiply the sign with a number."""
-        if isinstance(other, (int, float, complex)):
+    @overload
+    def __rmul__(self, other: npt.NDArray[_N]) -> npt.NDArray[_N]: ...
+
+    def __rmul__(self, other: complex | npt.NDArray[_N]) -> int | float | complex | npt.NDArray[_N]:
+        """Multiply the sign with a number or numerical array."""
+        if isinstance(other, (int, float, complex, np.ndarray)):
             return self.__mul__(other)
         return NotImplemented
 
