@@ -41,7 +41,7 @@ ParameterizedAngle: TypeAlias = Expression | Angle
 ANGLE_PI: Angle = 1
 """The constant ``ANGLE_PI = 1`` is defined for convenience to make expressions involving angles more readable."""
 
-_N = TypeVar("_N", bound=np.integer | np.floating | np.complexfloating)
+_N = TypeVar("_N", bound=np.number)
 
 
 @overload
@@ -85,6 +85,8 @@ class Sign(EnumReprMixin, Enum):
     PLUS = 1
     MINUS = -1
 
+    __array_ufunc__ = None  # make ndarray binary ops defer to Sign.__rmul__
+
     def __str__(self) -> str:
         """Return `+` or `-`."""
         if self == Sign.PLUS:
@@ -125,17 +127,15 @@ class Sign(EnumReprMixin, Enum):
     def __mul__(self, other: npt.NDArray[_N]) -> npt.NDArray[_N]: ...
 
     def __mul__(self, other: Sign | complex | npt.NDArray[_N]) -> Sign | int | float | complex | npt.NDArray[_N]:
-        """Multiply the sign with another sign or a number."""
+        """Multiply the sign with another sign, number or numerical array."""
         if isinstance(other, Sign):
             return Sign.plus_if(self == other)
-        if isinstance(other, int):
+        if isinstance(other, (int, np.ndarray)):
             return int(self) * other
         if isinstance(other, float):
             return float(self) * other
         if isinstance(other, complex):
             return complex(self) * other
-        if isinstance(other, np.ndarray):
-            return int(self) * other
         return NotImplemented
 
     @overload
@@ -147,9 +147,12 @@ class Sign(EnumReprMixin, Enum):
     @overload
     def __rmul__(self, other: complex) -> complex: ...
 
-    def __rmul__(self, other: complex) -> int | float | complex:
-        """Multiply the sign with a number."""
-        if isinstance(other, (int, float, complex)):
+    @overload
+    def __rmul__(self, other: npt.NDArray[_N]) -> npt.NDArray[_N]: ...
+
+    def __rmul__(self, other: complex | npt.NDArray[_N]) -> int | float | complex | npt.NDArray[_N]:
+        """Multiply the sign with a number or numerical array."""
+        if isinstance(other, (int, float, complex, np.ndarray)):
             return self.__mul__(other)
         return NotImplemented
 
