@@ -3,10 +3,14 @@ from __future__ import annotations
 import itertools
 import math
 from math import pi
+from typing import TypeVar
 
+import numpy as np
 import pytest
 
 from graphix.fundamentals import ANGLE_PI, Axis, ComplexUnit, Plane, Sign
+
+_N = TypeVar("_N", np.int32, np.float64, np.complex128)
 
 
 class TestSign:
@@ -76,6 +80,24 @@ class TestSign:
         right = complex(1) * Sign.MINUS
         assert isinstance(right, complex)
         assert right == complex(Sign.MINUS)
+
+    @pytest.mark.parametrize("dtype", [np.int32, np.float64, np.complex128])
+    def test_mul_ndarray(self, dtype: _N) -> None:
+        arr = np.arange(1, 100, dtype=dtype)
+        left = Sign.PLUS * arr
+        assert left.dtype == dtype
+        np.testing.assert_equal(arr, left)
+        right = arr * Sign.PLUS
+        assert right.dtype == dtype
+        np.testing.assert_equal(arr, right)
+
+        arr = np.arange(1, 100, dtype=dtype)
+        left = Sign.MINUS * arr
+        assert left.dtype == dtype
+        np.testing.assert_equal(-1 * arr, left)
+        right = arr * Sign.MINUS
+        assert right.dtype == dtype
+        np.testing.assert_equal(arr * -1, right)
 
     def test_int(self) -> None:
         # Necessary to justify `type: ignore`
