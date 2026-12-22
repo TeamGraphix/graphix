@@ -85,7 +85,7 @@ class Sign(EnumReprMixin, Enum):
     PLUS = 1
     MINUS = -1
 
-    __array_ufunc__ = None  # make ndarray binary ops defer to Sign.__rmul__
+    __array_ufunc__ = None  # make numpy array binary ops defer to Sign.__rmul__
 
     def __str__(self) -> str:
         """Return `+` or `-`."""

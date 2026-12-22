@@ -91,7 +91,6 @@ class TestSign:
         assert right.dtype == dtype
         np.testing.assert_equal(arr, right)
 
-        arr = np.arange(1, 100, dtype=dtype)
         left = Sign.MINUS * arr
         assert left.dtype == dtype
         np.testing.assert_equal(-1 * arr, left)
