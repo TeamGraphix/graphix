@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added measurements without discard: `Circuit.m(target, axis, discard=False)` (and the new attribute `discard` of `Instruction.M`) measures a qubit and leaves it active, in the eigenstate corresponding to the outcome. The new method `Circuit.transpile_discard` returns an equivalent circuit where these measurements are rewritten into measurements with discard followed by the preparation of a fresh ancilla, and where SWAP gates restore the order of the output qubits; `Circuit.transpile` applies it automatically.
   - The new method `Circuit.reorder_active_qubits_with_swaps` appends the SWAP gates that permute the active qubits.
 
+- #665: Added overloads to `Sign.__mul__` and `Sign.__rmul__` to prevent type-checking errors when multiplying Graphix `Sign` objects with `numpy` arrays.
+
 ### Fixed
 
 - Fixed incorrect Clifford signs during circuit extraction for input vertices measured in negative Pauli X or Y bases.
