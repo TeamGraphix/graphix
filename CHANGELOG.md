@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DensityMatrix.expectation_single` no longer modifies the density matrix: it used to normalize it in place when its trace was not 1.
+
 - Fixed incorrect Clifford signs during circuit extraction for input vertices measured in negative Pauli X or Y bases.
 
 - #598, #608:
