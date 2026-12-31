@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed Kraus coefficients and probability validation in `pauli_channel`.
 
+- #325, #384: `TensorNetworkBackend` now samples measurement outcomes with their actual probabilities, instead of assuming that both outcomes of a node with neighbors are equally likely. The network is only contracted when a check on the graph state does not show that the outcome is uniformly random. Measuring an isolated node after a Clifford command no longer fails, and the branch selector is called only once per measurement.
+
 ### Changed
 
 - #587:

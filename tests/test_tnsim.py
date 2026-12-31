@@ -1,22 +1,32 @@
 from __future__ import annotations
 
 import itertools
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from numpy.random import PCG64, Generator
 from quimb.tensor import Tensor
+from typing_extensions import override
 
-from graphix.branch_selector import RandomBranchSelector
-from graphix.command import E
-from graphix.fundamentals import ANGLE_PI
+from graphix.branch_selector import BranchSelector, FixedBranchSelector, RandomBranchSelector
+from graphix.clifford import Clifford
+from graphix.command import C, E, M, N, X, Z
+from graphix.fundamentals import ANGLE_PI, Plane
+from graphix.measurements import BlochMeasurement, Measurement
 from graphix.ops import Ops
+from graphix.pattern import Pattern
 from graphix.random_objects import rand_circuit, rand_unit
 from graphix.sim.statevec import Statevector
 from graphix.sim.tensornet import MBQCTensorNet, gen_str
 from graphix.states import BasicStates
 from graphix.transpiler import Circuit
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from graphix.measurements import Outcome
 
 
 def random_op(sites: int, rng: Generator) -> npt.NDArray[np.complex128]:
@@ -26,6 +36,52 @@ def random_op(sites: int, rng: Generator) -> npt.NDArray[np.complex128]:
 
 CZ = Ops.CZ
 plus = BasicStates.PLUS.to_statevector_numpy()
+
+
+class RecordingBranchSelector(BranchSelector):
+    """Branch selector that records the probabilities of outcome 0 computed by the backend."""
+
+    def __init__(self, selector: BranchSelector) -> None:
+        self.selector = selector
+        self.probabilities: dict[int, float] = {}
+        self.outcomes: dict[int, Outcome] = {}
+
+    @override
+    def measure(
+        self, qubit: int, f_expectation0: Callable[[], float], rng: Generator | None = None, *, stacklevel: int = 1
+    ) -> Outcome:
+        assert qubit not in self.probabilities
+        self.probabilities[qubit] = f_expectation0()
+        self.outcomes[qubit] = self.selector.measure(
+            qubit, lambda: self.probabilities[qubit], rng, stacklevel=stacklevel + 1
+        )
+        return self.outcomes[qubit]
+
+
+def random_pattern(rng: Generator) -> Pattern:
+    """Return a random pattern, which does not have a flow in general."""
+    n = int(rng.integers(2, 7))
+    pattern = Pattern(input_nodes=[0])
+    pattern.extend(N(node) for node in range(1, n))
+    pattern.extend(E(edge) for edge in itertools.combinations(range(n), 2) if rng.random() < 0.5)
+    nodes = [int(node) for node in rng.permutation(n)]
+    measured_count = int(rng.integers(1, n))
+
+    def random_domain(nodes: list[int]) -> set[int]:
+        return {node for node in nodes if rng.random() < 0.5}
+
+    for i, node in enumerate(nodes):
+        domains = random_domain(nodes[: min(i, measured_count)]), random_domain(nodes[: min(i, measured_count)])
+        if rng.random() < 0.3:
+            pattern.add(C(node, Clifford(int(rng.integers(24)))))
+        if i < measured_count:
+            # Half of the measurements are Pauli measurements.
+            angle = float(rng.integers(4) / 2 if rng.random() < 0.5 else 2 * rng.random())
+            plane = list(Plane)[rng.integers(3)]
+            pattern.add(M(node, BlochMeasurement(angle, plane), *domains))
+        else:
+            pattern.extend([X(node, domains[0]), Z(node, domains[1])])
+    return pattern
 
 
 class TestTN:
@@ -413,3 +469,51 @@ class TestTN:
         expval_ref = state.expectation_value(random_op3_exp, [0, 1, 2])
 
         assert expval_tn == pytest.approx(expval_ref)
+
+    @pytest.mark.parametrize("graph_prep", ["parallel", "sequential"])
+    @pytest.mark.parametrize("jumps", range(1, 51))
+    def test_measurement_probabilities(self, fx_bg: PCG64, jumps: int, graph_prep: str) -> None:
+        rng = Generator(fx_bg.jumped(jumps))
+        pattern = random_pattern(rng)
+        ref_selector = RecordingBranchSelector(RandomBranchSelector())
+        state_ref = pattern.copy().simulate(branch_selector=ref_selector, optimized=False, rng=rng)
+
+        tn_selector = RecordingBranchSelector(FixedBranchSelector(ref_selector.outcomes))
+        tn = pattern.simulate(
+            backend="tensornetwork", graph_prep=graph_prep, branch_selector=tn_selector, optimized=False
+        )
+
+        assert tn_selector.probabilities == pytest.approx(ref_selector.probabilities)
+        assert Statevector(data=tn.to_statevector()).isclose(state_ref)
+        assert tn.norm() == pytest.approx(1)
+
+    @pytest.mark.parametrize("graph_prep", ["parallel", "sequential"])
+    def test_deterministic_outcomes(self, graph_prep: str, fx_rng: Generator) -> None:
+        # Node 0 is isolated and in the state |+>. Node 2 is projected onto an
+        # eigenstate of Z, which depends on the outcome of node 1.
+        pattern = Pattern(
+            cmds=[N(0), N(1), N(2), E((1, 2)), M(0), M(1), M(2, Measurement.Z)],
+        )
+        for _ in range(10):
+            selector = RecordingBranchSelector(RandomBranchSelector())
+            pattern.simulate(
+                backend="tensornetwork",
+                graph_prep=graph_prep,
+                branch_selector=selector,
+                optimized=False,
+                rng=fx_rng,
+            )
+            assert selector.outcomes[0] == 0
+            assert selector.outcomes[2] == selector.outcomes[1]
+
+    @pytest.mark.parametrize("graph_prep", ["parallel", "sequential"])
+    @pytest.mark.parametrize("optimized", [False, True])
+    def test_no_contraction_with_flow(
+        self, fx_bg: PCG64, graph_prep: str, optimized: bool, monkeypatch: pytest.MonkeyPatch, fx_rng: Generator
+    ) -> None:
+        def fail(_self: MBQCTensorNet, _node: int) -> None:
+            pytest.fail("Unexpected contraction")
+
+        monkeypatch.setattr(MBQCTensorNet, "_reduced_density_matrix", fail)
+        pattern = rand_circuit(10, 5, Generator(fx_bg)).transpile().pattern
+        pattern.simulate(backend="tensornetwork", graph_prep=graph_prep, optimized=optimized, rng=fx_rng)

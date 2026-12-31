@@ -7,7 +7,7 @@ import warnings
 from abc import ABC
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, SupportsComplex, TypeAlias
+from typing import TYPE_CHECKING, SupportsComplex, TypeAlias, assert_never
 
 import numpy as np
 import numpy.typing as npt
@@ -19,6 +19,8 @@ from typing_extensions import override
 
 from graphix import command
 from graphix.branch_selector import BranchSelector, RandomBranchSelector
+from graphix.fundamentals import Axis
+from graphix.measurements import PauliMeasurement
 from graphix.ops import Ops
 from graphix.parameter import Expression
 from graphix.sim.base_backend import Backend
@@ -27,6 +29,7 @@ from graphix.states import BasicStates, PlanarState
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    import networkx as nx
     from cotengra.oe import PathOptimizer
     from numpy.random import Generator
 
@@ -254,6 +257,19 @@ class MBQCTensorNet(TensorNetwork):
                 raise ValueError("Invalid measurement basis.")
         else:
             raise NotImplementedError("Measurement probability calculation not implemented.")
+        self._project(index, proj_vec)
+        return result
+
+    def _project(self, index: int, proj_vec: npt.NDArray[np.complex128]) -> None:
+        """Project a node onto the given state. Note this does not perform the partial trace.
+
+        Parameters
+        ----------
+        index : int
+            Index of the node to be projected.
+        proj_vec : numpy.ndarray
+            State vector of size 2 on which the node is projected.
+        """
         old_ind = self._dangling[str(index)]
         proj_ts = Tensor(proj_vec, [old_ind], [str(index), "M", "Close", "ancilla"]).H
         # add the tensor to the network
@@ -261,7 +277,6 @@ class MBQCTensorNet(TensorNetwork):
         tensor = self.tensor_map[tid[0]]
         tensor.retag({"Open": "Close"}, inplace=True)
         self.add_tensor(proj_ts)
-        return result
 
     def prepare_graph_state(self, nodes: Iterable[int], edges: Iterable[tuple[int, int]]) -> None:
         """Prepare the graph state without directly applying CZ gates.
@@ -422,6 +437,33 @@ class MBQCTensorNet(TensorNetwork):
         contraction = tn_simplified.contract(output_inds=[], optimize=optimize)
         return float(abs(contraction) ** 0.5)
 
+    def _reduced_density_matrix(
+        self, node: int, optimize: str | PathOptimizer | None = None
+    ) -> npt.NDArray[np.complex128]:
+        """Calculate the density matrix of a single node, by tracing out all the other nodes.
+
+        Parameters
+        ----------
+        node : int
+            Index of a node that has not been measured.
+        optimize (optional): str or PathOptimizer
+            Contraction-path optimizer.
+
+        Returns
+        -------
+        numpy.ndarray :
+            2*2 density matrix of the node, with unit trace.
+        """
+        ket_ind = self._dangling[str(node)]
+        bra_ind = gen_str()
+        # Tensors that are not connected to the node only contribute a global factor.
+        ket = TensorNetwork(self._select_tids(self._get_subgraph_tids(self._get_tids_from_inds(ket_ind))))
+        bra = ket.conj().reindex({ket_ind: bra_ind})
+        output_inds = [ket_ind, bra_ind]
+        tn = TensorNetwork([ket, bra]).full_simplify("ADCR", output_inds=output_inds)
+        rho = tn.to_dense([ket_ind], [bra_ind], optimize=optimize)
+        return np.asarray(rho / np.trace(rho), dtype=np.complex128)
+
     def expectation_value(
         self,
         op: npt.NDArray[np.complex128],
@@ -576,6 +618,85 @@ def _decompose_cz() -> list[npt.NDArray[np.complex128]]:
     ]
 
 
+class _UniformOutcomeChecker:
+    """Detect measurements of a graph state whose two outcomes are equally likely.
+
+    A product of graph-state stabilizers that commutes with all the
+    previous measurements stabilizes the current state, up to a
+    sign. If, in addition, it anticommutes with the observable to be
+    measured, then the expectation value of this observable is zero, and
+    both outcomes have probability 1/2 without having to contract the
+    network. This is the argument that makes the outcomes of patterns with
+    flow uniformly random, but it is applied here to one measurement at a
+    time and does not require the pattern to have a flow.
+
+    A product of stabilizers is a set of nodes, and the conditions above
+    are linear equations over GF(2). An equation is represented as an
+    integer whose bits select the nodes that appear in it, and the
+    equations are kept in echelon form, indexed by their leading bits.
+
+    The byproducts can be ignored since they only change the sign of the
+    measured observables.
+
+    Parameters
+    ----------
+    graph : networkx.Graph
+        Graph of the resource state. All the nodes, including the input nodes, are prepared in the state :math:`|+>`.
+    """
+
+    def __init__(self, graph: nx.Graph[int]) -> None:
+        self._bit = {node: 1 << i for i, node in enumerate(graph.nodes)}
+        self._neighbors = {node: sum(self._bit[neighbor] for neighbor in graph.neighbors(node)) for node in graph.nodes}
+        self._equations: dict[int, int] = {}
+
+    def _anticommutation(self, node: int, axis: Axis) -> int:
+        """Return the linear form equal to 1 if a product of stabilizers anticommutes with the given Pauli operator."""
+        match axis:
+            case Axis.X:
+                return self._neighbors[node]
+            case Axis.Y:
+                return self._neighbors[node] ^ self._bit[node]
+            case Axis.Z:
+                return self._bit[node]
+            case _:
+                assert_never(axis)
+
+    def _add_equation(self, equation: int) -> bool:
+        """Add an equation and return ``True`` if it is independent of the previous ones."""
+        while equation:
+            lead = equation.bit_length()
+            other = self._equations.get(lead)
+            if other is None:
+                self._equations[lead] = equation
+                return True
+            equation ^= other
+        return False
+
+    def measure(self, node: int, measurement: Measurement) -> bool:
+        """Record the measurement of a node, and return ``True`` if its outcome is known to be uniformly random.
+
+        Parameters
+        ----------
+        node : int
+            Index of the node.
+        measurement : Measurement
+            Measurement applied to the node of the graph state.
+
+        Returns
+        -------
+        bool
+            ``True`` if both outcomes have probability 1/2. If ``False``, the probability has to be computed.
+        """
+        measurement = measurement.to_pauli_or_bloch()
+        if isinstance(measurement, PauliMeasurement):
+            return self._add_equation(self._anticommutation(node, measurement.axis))
+        # The product of stabilizers should either commute or anticommute
+        # with the two axes of the plane.
+        axis0, axis1 = (self._anticommutation(node, axis) for axis in measurement.to_bloch().plane.axes)
+        self._add_equation(axis0 ^ axis1)
+        return self._add_equation(axis1)
+
+
 @dataclass(frozen=True)
 class _AbstractTensorNetworkBackend(Backend[MBQCTensorNet], ABC):
     state: MBQCTensorNet
@@ -586,7 +707,8 @@ class _AbstractTensorNetworkBackend(Backend[MBQCTensorNet], ABC):
     output_nodes: list[int]
     results: dict[int, Outcome]
     _decomposed_cz: list[npt.NDArray[np.complex128]]
-    _isolated_nodes: set[int]
+    _uniform_outcome_checker: _UniformOutcomeChecker
+    _cliffords: dict[int, Clifford]
 
 
 @dataclass(frozen=True)
@@ -612,6 +734,15 @@ class TensorNetworkBackend(_AbstractTensorNetworkBackend):
     input_state : preparation for input states (only BasicStates.PLUS is supported for tensor networks yet),
     branch_selector: :class:`graphix.branch_selector.BranchSelector`, optional
         Branch selector to be used for measurements.
+
+    Notes
+    -----
+    Measurement outcomes are sampled with their actual probabilities. The
+    network is only contracted for measurements whose outcomes cannot
+    be shown to be equally likely from the graph state alone. Patterns with flow, such
+    as transpiled circuits, never need such a contraction. For other
+    patterns, ``RandomBranchSelector(pr_calc=False)`` skips it, at the
+    cost of sampling all the outcomes with probability 1/2.
     """
 
     def __init__(
@@ -656,9 +787,9 @@ class TensorNetworkBackend(_AbstractTensorNetworkBackend):
             )
             decomposed_cz = []
         else:  # graph_prep == "sequential":
+            graph = pattern.to_opengraph().graph
             state = MBQCTensorNet(default_output_nodes=pattern.output_nodes, branch_selector=branch_selector)
             decomposed_cz = _decompose_cz()
-        isolated_nodes = pattern.isolated_nodes()
         super().__init__(
             state,
             pattern,
@@ -668,7 +799,8 @@ class TensorNetworkBackend(_AbstractTensorNetworkBackend):
             pattern.output_nodes,
             results,
             decomposed_cz,
-            isolated_nodes,
+            _UniformOutcomeChecker(graph),
+            {},
         )
 
     @override
@@ -758,25 +890,33 @@ class TensorNetworkBackend(_AbstractTensorNetworkBackend):
         measurement : Measurement
             measure plane and angle
         """
-        if node in self._isolated_nodes:
-            vector: npt.NDArray[np.complex128] = self.state.open_tensor(node)
-            probs = (np.abs(vector) ** 2).astype(np.float64)
-            probs /= np.sum(probs)
-            result: Outcome = self.branch_selector.measure(node, lambda: probs[0], rng=rng, stacklevel=stacklevel + 1)
-            self.results[node] = result
-            buffer = 1 / probs[result] ** 0.5
-        else:
-            result = self.branch_selector.measure(node, lambda: 0.5, rng=rng, stacklevel=stacklevel + 1)
-            self.results[node] = result
-            buffer = 2**0.5
         bloch = measurement.to_bloch()
         if isinstance(bloch.angle, Expression):
             raise TypeError("Parameterized pattern unsupported.")
         vec = PlanarState(bloch.plane, bloch.angle).to_statevector_numpy()
+        clifford = self._cliffords.pop(node, None)
+        uniform = self._uniform_outcome_checker.measure(
+            node, measurement if clifford is None else measurement.clifford(clifford)
+        )
+        # The probability is computed lazily since it requires contracting the network.
+        # If the branch selector does not need it, the state is only normalized
+        # for uniformly random outcomes.
+        prob0 = 0.5
+
+        def f_expectation0() -> float:
+            nonlocal prob0
+            if not uniform:
+                rho = self.state._reduced_density_matrix(node)
+                prob0 = min(max(float(np.vdot(vec, rho @ vec).real), 0.0), 1.0)
+            return prob0
+
+        result = self.branch_selector.measure(node, f_expectation0, rng=rng, stacklevel=stacklevel + 1)
+        self.results[node] = result
+        prob = 1 - prob0 if result else prob0
         if result:
             vec = Ops.from_axis(bloch.plane.orth) @ vec
-        proj_vec = vec * buffer
-        self.state.measure_single(node, basis=proj_vec, rng=rng, stacklevel=stacklevel + 1)
+        proj_vec = vec / prob**0.5
+        self.state._project(node, proj_vec)
         return result
 
     @override
@@ -795,6 +935,8 @@ class TensorNetworkBackend(_AbstractTensorNetworkBackend):
             See https://arxiv.org/pdf/2212.11975.pdf for the detail.
         """
         self.state.evolve_single(node, clifford.matrix)
+        previous = self._cliffords.get(node)
+        self._cliffords[node] = clifford if previous is None else clifford @ previous
 
     @override
     def finalize(self, output_nodes: Iterable[int]) -> None:
